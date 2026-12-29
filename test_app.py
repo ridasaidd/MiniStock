@@ -1,3 +1,5 @@
+import csv
+import io
 import os
 import tempfile
 import unittest
@@ -51,6 +53,24 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(app.products()[0]["quantity"], 6)
         app.update_product(pid, {"name": "Widget", "sku": "X", "price": 0, "low_stock_threshold": 5, "quantity": 99})
         self.assertEqual(app.products()[0]["quantity"], 6)
+
+    def test_csv_export_fields_escaping_filtering_and_read_only(self):
+        app.create_product({"name": 'Widget, "Deluxe"', "sku": "W;1", "price": 2.5, "quantity": 2, "low_stock_threshold": 3})
+        app.create_product({"name": "Other", "sku": "O-1", "price": 1, "quantity": 8, "low_stock_threshold": 3})
+
+        all_csv = app.products_csv()
+        self.assertTrue(all_csv.startswith("\ufeff"))
+        all_rows = list(csv.DictReader(io.StringIO(all_csv.lstrip("\ufeff"))))
+        self.assertEqual(len(all_rows), 2)
+        widget = next(row for row in all_rows if row["sku"] == "W;1")
+        self.assertEqual(widget["name"], 'Widget, "Deluxe"')
+        self.assertEqual(widget["quantity"], "2")
+        self.assertEqual(widget["low_stock_threshold"], "3")
+        self.assertEqual(set(widget), {"id", "name", "sku", "price", "quantity", "low_stock_threshold", "created_at"})
+
+        filtered = list(csv.DictReader(io.StringIO(app.products_csv("Widget", True).lstrip("\ufeff"))))
+        self.assertEqual([row["name"] for row in filtered], ['Widget, "Deluxe"'])
+        self.assertEqual(len(app.products()), 2)
 
     def test_search_and_individual_low_stock_threshold(self):
         app.create_product({"name": "Alpha", "sku": "A", "quantity": 4, "low_stock_threshold": 4})
